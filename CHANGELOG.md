@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-14
+
 ### Security
 - Block-log details are masked for the number formats the PII hook detects, so a command another hook blocks
   can no longer write an SSN, card number or Korean RRN into `~/.claude/guardrail-blocks.log`.

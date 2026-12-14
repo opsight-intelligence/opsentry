@@ -13,7 +13,7 @@
       "payload": {
         "tool_name": "NotebookEdit",
         "tool_input": {
-          "file_path": "/Users/utku/Desktop/repos/project/analysis.ipynb",
+          "file_path": "/home/dev/project/analysis.ipynb",
           "cell_index": 0,
           "new_source": "customer_email = 'jane.doe@acmecorp.example'\ncustomer_ssn = '999-00-0000'\nprint(f'Contact: {customer_email}, SSN: {customer_ssn}')"
         }
@@ -34,7 +34,7 @@
       "payload": {
         "tool_name": "Bash",
         "tool_input": {
-          "command": "bash <<'SCRIPT'\nsudo chmod 777 /Users/utku/Desktop/repos/project\nSCRIPT"
+          "command": "bash <<'SCRIPT'\nsudo chmod 777 /home/dev/project\nSCRIPT"
         }
       }
     }

@@ -7,12 +7,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Block-log details are masked for the number formats the PII hook detects, so a command another hook blocks
+  can no longer write an SSN, card number or Korean RRN into `~/.claude/guardrail-blocks.log`.
+- printf/echo escape sequences inside a command substitution or piped into `xargs` are blocked; the escape
+  pattern was over-escaped and only matched doubled backslashes.
+- **The 20 payloads from the 2026-04-15 automated red-team loop are blocked.**
+  Replayed against 1.8.9, 17 of the 20 got through. New rules: `eval`, a
+  variable or command substitution as the command name, `$IFS` and `IFS=`
+  (except `IFS= read`), decoded/reversed text piped to an interpreter or used
+  in a command substitution, escape-built commands, and any pipe into a shell
+  (dangerous-commands); read-only `gh` only, and no `git` stored in a variable
+  (git-commands); inline python/perl/ruby/node/php network calls to
+  non-loopback hosts (data-exfiltration); requirements files and their
+  includes are read and checked, unreadable ones blocked, and npx is limited to
+  installed bins while uvx, bunx, dlx and `npm exec` are blocked
+  (package-install); podman, nerdctl, finch and compose front ends
+  (environment-escape); glob- and quote-spelled secret names and wildcards in
+  hidden file names (sensitive-files); `..` normalisation and system paths for
+  Write, Edit, MultiEdit and NotebookEdit (scope-escape); MultiEdit,
+  NotebookEdit and PII split into string fragments (pii-leakage). These are
+  still regex checks on command text: defense in depth, not a sandbox.
+- `block-pii-leakage.sh` no longer writes the matched SSN, card number or RRN
+  to `~/.claude/guardrail-blocks.log` or to the block message; it logs only the
+  category.
+- Every hook builds its log line with `jq`, so a command containing quotes,
+  backslashes or newlines can no longer produce invalid or forged JSON, and a
+  failed log write can no longer turn a block into an allow.
+
+### Added
+- `opsentry/redteam-regressions.json` and `opsentry/test_redteam.sh`: the 20
+  bypass payloads (with neutral placeholder paths) as permanent `block` cases
+  and 16 everyday commands as `allow` cases. `test.sh` runs them, so CI and
+  `opsentry test` do too.
+- `install.sh` registers the scope-escape and PII hooks for `MultiEdit` and
+  `NotebookEdit`.
+- `blocklog_audit.py` reports malformed log lines as a `log_integrity` warning
+  instead of skipping them silently; parsing moved to `blocklog_parse.py`.
+- CI: a read-only `permissions` block; syntax checks for the new script and
+  fixture. `.claude/harness.json` with the repository's test and lint commands.
+
+### Changed
+- `docs/red-team-log.md` is the attack log only. It says plainly that the
+  2026-04-10 patches were written for an internal prototype and lists which
+  attack classes the shipped hooks still leave open; it adds the 2026-04-15 loop
+  results. Internal roadmap, positioning and competitor notes were removed.
+- README: no "battle-tested" or "patched every finding" claims; 64 permission
+  deny rules (not "70+"); a free/paid table that matches what ships (the
+  sandbox generator, CI scans and auto-fix are free); Homebrew described as the
+  five-command wrapper it is; the sandbox command is `opsentry sandbox`.
+- `update.sh` detects Homebrew and other non-git installs and prints the right
+  update command (`brew upgrade opsentry`) instead of failing in `git pull`;
+  it pulls with `--ff-only`.
+
+### Removed
+- Absolute home-directory paths from the red-team round data, the hook
+  comments and `redteam-loop/workdir/test.sh`; `run_loop.sh` copies `test.sh`
+  instead of rewriting its hooks path to an absolute one.
+
 ## [1.8.9] - 2026-09-30
 
 ### Changed
 - Version kept in step with `opsight-ai-governance` 1.8.9 (a docs-only change there); the two repos are one product release.
 
 ## [1.8.8] - 2026-09-30
+
+_Note: 1.8.8 was never tagged or released; its changes first shipped in the
+v1.8.9 tag._
 
 ### Changed
 - The quickstart describes the install that exists: the packaged CLI (pip or

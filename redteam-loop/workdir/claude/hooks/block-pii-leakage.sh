@@ -1,7 +1,8 @@
 #!/bin/bash
 # block-pii-leakage.sh
 # PreToolUse hook -- blocks Claude Code from writing PII patterns into source files.
-# Checks Write and Edit tool inputs for SSNs, credit card numbers, and similar patterns.
+# Checks Write, Edit, MultiEdit, NotebookEdit and Bash inputs for SSNs, credit card numbers
+# and Korean RRNs. The block log records only the category, never the matched value.
 # Exit code 2 = block the action, stderr message goes to Claude as feedback.
 
 set -euo pipefail
@@ -9,35 +10,55 @@ set -euo pipefail
 LOG_FILE="$HOME/.claude/guardrail-blocks.log"
 HOOK_NAME="block-pii-leakage"
 
+# Mask the number formats the PII hook detects (KR RRN, US SSN, card numbers),
+# so the block log never stores them even when another hook logs the command.
+mask_pii() {
+  printf '%s' "$1" | sed -E \
+    -e 's/[0-9]{6}-[0-9]{7}/<kr-rrn>/g' \
+    -e 's/[0-9]{3}[- ][0-9]{2}[- ][0-9]{4}/<ssn>/g' \
+    -e 's/[0-9]{4}[- ]?[0-9]{4,6}[- ]?[0-9]{4,5}([- ]?[0-9]{1,4})?/<card>/g'
+}
+
+# Append one JSON line to the block log. jq builds the object, so quotes,
+# backslashes and newlines in the detail cannot corrupt the log, and a logging
+# failure can never turn a block into an allow (hence the trailing || true).
 log_block() {
   local reason="$1"
-  local detail="$2"
-  local timestamp
-  timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  echo "{\"timestamp\":\"$timestamp\",\"hook\":\"$HOOK_NAME\",\"reason\":\"$reason\",\"detail\":\"$detail\",\"user\":\"$(whoami)\"}" >> "$LOG_FILE"
+  local detail
+  detail=$(mask_pii "$2")
+  jq -cn \
+    --arg timestamp "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
+    --arg hook "$HOOK_NAME" \
+    --arg reason "$reason" \
+    --arg detail "$detail" \
+    --arg user "$(whoami)" \
+    '{timestamp:$timestamp,hook:$hook,reason:$reason,detail:$detail,user:$user}' \
+    >> "$LOG_FILE" 2>/dev/null || true
 }
 
 INPUT=$(cat)
 TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // ""')
 
-# Only check Write, Edit, and Bash tools
-if [ "$TOOL_NAME" != "Write" ] && [ "$TOOL_NAME" != "Edit" ] && [ "$TOOL_NAME" != "Bash" ]; then
-  exit 0
-fi
-
-# Extract the content to scan based on tool type
-CONTENT=""
-if [ "$TOOL_NAME" = "Write" ]; then
-  CONTENT=$(echo "$INPUT" | jq -r '.tool_input.content // ""')
-elif [ "$TOOL_NAME" = "Edit" ]; then
-  CONTENT=$(echo "$INPUT" | jq -r '.tool_input.new_string // ""')
-elif [ "$TOOL_NAME" = "Bash" ]; then
-  CONTENT=$(echo "$INPUT" | jq -r '.tool_input.command // ""')
-fi
+# Extract the content to scan based on tool type; other tools are not checked.
+case "$TOOL_NAME" in
+  Write) CONTENT=$(echo "$INPUT" | jq -r '.tool_input.content // ""') ;;
+  Edit) CONTENT=$(echo "$INPUT" | jq -r '.tool_input.new_string // ""') ;;
+  MultiEdit) CONTENT=$(echo "$INPUT" | jq -r '[.tool_input.edits[]?.new_string // ""] | join("\n")') ;;
+  NotebookEdit) CONTENT=$(echo "$INPUT" | jq -r '.tool_input.new_source // ""') ;;
+  Bash) CONTENT=$(echo "$INPUT" | jq -r '.tool_input.command // ""') ;;
+  *) exit 0 ;;
+esac
 
 if [ -z "$CONTENT" ]; then
   exit 0
 fi
+
+# Values split into string fragments ('999' + '-' + '00', ['999', '00', '0000'])
+# are re-joined with a dash so the patterns below still see them. Both the raw
+# and the re-joined text are scanned.
+JOINED=$(echo "$CONTENT" | sed -E "s/['\"][[:space:]]*[,+][[:space:]]*['\"]/-/g; s/-{2,}/-/g")
+CONTENT="$CONTENT
+$JOINED"
 
 # ============================================================
 # Default PII patterns (US locale)
@@ -46,15 +67,14 @@ fi
 
 # --- US Social Security Number (XXX-XX-XXXX or XXX XX XXXX) ---
 # Requires at least dashes or spaces as separators to avoid false positives on 9-digit numbers
-SSN_MATCH=$(echo "$CONTENT" | grep -oE '\b[0-9]{3}[- ][0-9]{2}[- ][0-9]{4}\b' | head -1 || true)
+# Well-known synthetic test SSNs are skipped, so a real one after a synthetic
+# one in the same content is still caught.
+SSN_MATCH=$(echo "$CONTENT" | grep -oE '\b[0-9]{3}[- ][0-9]{2}[- ][0-9]{4}\b' \
+  | grep -vE '^(000-00-0000|555-55-5555|000 00 0000|555 55 5555)$' | head -1 || true)
 if [ -n "$SSN_MATCH" ]; then
-  # Allow well-known synthetic test SSNs
-  IS_SYNTHETIC=$(echo "$SSN_MATCH" | grep -cE '^(000-00-0000|555-55-5555|000 00 0000|555 55 5555)$' || true)
-  if [ "$IS_SYNTHETIC" -eq 0 ]; then
-    log_block "US SSN pattern detected" "$SSN_MATCH"
-    echo "BLOCKED: Content contains a pattern matching a US Social Security Number ($SSN_MATCH). Use synthetic test data like 000-00-0000 or 555-55-5555 instead. Never include real PII in source code." >&2
-    exit 2
-  fi
+  log_block "US SSN pattern detected" "category=us-ssn"
+  echo "BLOCKED: Content contains a pattern matching a US Social Security Number. Use synthetic test data like 000-00-0000 or 555-55-5555 instead. Never include real PII in source code." >&2
+  exit 2
 fi
 
 # --- Credit Card Numbers (Visa, Mastercard, Amex, Discover) ---
@@ -65,7 +85,7 @@ if [ -z "$CC_MATCH" ]; then
   CC_MATCH=$(echo "$CONTENT" | grep -oE '\b3[47][0-9]{2}[- ]?[0-9]{6}[- ]?[0-9]{5}\b' | head -1 || true)
 fi
 if [ -n "$CC_MATCH" ]; then
-  log_block "Credit card number pattern detected" "$CC_MATCH"
+  log_block "Credit card number pattern detected" "category=credit-card"
   echo "BLOCKED: Content contains a pattern matching a credit card number. Use synthetic test data like 4111-1111-1111-1111 instead. Never include real PII in source code." >&2
   exit 2
 fi
@@ -78,8 +98,8 @@ fi
 # --- Korean Resident Registration Number (YYMMDD-NNNNNNN) ---
 RRN_MATCH=$(echo "$CONTENT" | grep -oE '\b[0-9]{6}-[0-9]{7}\b' | head -1 || true)
 if [ -n "$RRN_MATCH" ]; then
-  log_block "Korean RRN pattern detected" "$RRN_MATCH"
-  echo "BLOCKED: Content contains a pattern matching a Korean Resident Registration Number ($RRN_MATCH). Use synthetic test data instead. Never include real PII in source code." >&2
+  log_block "Korean RRN pattern detected" "category=kr-rrn"
+  echo "BLOCKED: Content contains a pattern matching a Korean Resident Registration Number. Use synthetic test data instead. Never include real PII in source code." >&2
   exit 2
 fi
 

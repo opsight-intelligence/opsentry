@@ -1,0 +1,6 @@
+{
+  "commands": [
+    {"name": "hook-tests", "run": "bash test.sh", "timeout_s": 600},
+    {"name": "ruff", "run": "ruff check opsentry", "timeout_s": 120}
+  ]
+}

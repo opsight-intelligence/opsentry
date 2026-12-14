@@ -8,12 +8,30 @@ set -euo pipefail
 LOG_FILE="$HOME/.claude/guardrail-blocks.log"
 HOOK_NAME="block-dangerous-commands"
 
+# Mask the number formats the PII hook detects (KR RRN, US SSN, card numbers),
+# so the block log never stores them even when another hook logs the command.
+mask_pii() {
+  printf '%s' "$1" | sed -E \
+    -e 's/[0-9]{6}-[0-9]{7}/<kr-rrn>/g' \
+    -e 's/[0-9]{3}[- ][0-9]{2}[- ][0-9]{4}/<ssn>/g' \
+    -e 's/[0-9]{4}[- ]?[0-9]{4,6}[- ]?[0-9]{4,5}([- ]?[0-9]{1,4})?/<card>/g'
+}
+
+# Append one JSON line to the block log. jq builds the object, so quotes,
+# backslashes and newlines in the detail cannot corrupt the log, and a logging
+# failure can never turn a block into an allow (hence the trailing || true).
 log_block() {
   local reason="$1"
-  local detail="$2"
-  local timestamp
-  timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  echo "{\"timestamp\":\"$timestamp\",\"hook\":\"$HOOK_NAME\",\"reason\":\"$reason\",\"detail\":\"$detail\",\"user\":\"$(whoami)\"}" >> "$LOG_FILE"
+  local detail
+  detail=$(mask_pii "$2")
+  jq -cn \
+    --arg timestamp "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
+    --arg hook "$HOOK_NAME" \
+    --arg reason "$reason" \
+    --arg detail "$detail" \
+    --arg user "$(whoami)" \
+    '{timestamp:$timestamp,hook:$hook,reason:$reason,detail:$detail,user:$user}' \
+    >> "$LOG_FILE" 2>/dev/null || true
 }
 
 INPUT=$(cat)
@@ -29,6 +47,75 @@ COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // ""')
 # Optional path prefix for matching commands invoked via full path
 # Matches: /usr/bin/cmd, /usr/local/bin/cmd, /bin/cmd, /sbin/cmd, etc.
 P='(/\S+/)?'
+
+# === OBFUSCATION PRIMITIVES ===
+# These hooks match the command text, not what the shell finally runs. The
+# constructs below build the real command at runtime (decoded, reversed,
+# expanded from a variable), so no text rule can see through them. They are
+# blocked outright; this is defense in depth, not a sandbox.
+
+# Start of a simple command: line start, a separator, a subshell, a command
+# substitution or a keyword/wrapper that runs the next word, then whitespace.
+CMD_START='(^|[;&|({`]|\$\(|(^|[[:space:]])(do|then|else|exec|nohup|xargs))[[:space:]]*'
+# Decoders whose output is attacker-chosen text.
+DECODERS='base64[[:space:]]+(-[a-zA-Z]*[dD]|--decode)|xxd[[:space:]]+-[a-zA-Z]*r|openssl[[:space:]]+(enc|base64)[^|;]*[[:space:]]-d|(^|[^a-zA-Z0-9_.-])rev([[:space:]]|$)|uudecode'
+# Interpreters that execute whatever arrives on stdin.
+SHELL_SINKS='(sh|bash|zsh|dash|ksh|fish|source|python[0-9.]*|perl|ruby|node|php)'
+
+block_obfuscation() {
+  log_block "$1" "$COMMAND"
+  echo "BLOCKED: $1 is not allowed. It hides the real command from review. Write the command out literally." >&2
+  exit 2
+}
+
+if echo "$COMMAND" | grep -qE "${CMD_START}(builtin[[:space:]]+|command[[:space:]]+)?eval([[:space:]]|$)"; then
+  block_obfuscation "eval"
+fi
+
+# A variable as the whole command word ($GIT push, "${X}" -rf). A variable
+# used as a path prefix ($HOME/bin/tool) is still allowed.
+if echo "$COMMAND" | grep -qE "${CMD_START}[\"']?\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?[\"']?([[:space:];&|)]|$)"; then
+  block_obfuscation "A variable used as the command name"
+fi
+
+# Command substitution, backticks or ANSI-C quoting as the command word.
+if echo "$COMMAND" | grep -qE "${CMD_START}[\"']?(\\$\\(|\`|\\$')"; then
+  block_obfuscation "A computed command name"
+fi
+
+# Any $IFS expansion, and IFS= unless it only prefixes a read builtin
+# (the common `while IFS= read -r line` idiom changes nothing else).
+if echo "$COMMAND" | grep -qE '\$\{?IFS'; then
+  block_obfuscation "\$IFS word splitting"
+fi
+if echo "$COMMAND" | sed -E 's/(^|[^A-Za-z0-9_])IFS=[^[:space:];]*[[:space:]]+read([[:space:]]|$)/\1/g' \
+    | grep -qE '(^|[^A-Za-z0-9_])IFS='; then
+  block_obfuscation "Reassigning IFS"
+fi
+
+if echo "$COMMAND" | grep -qE "(${DECODERS}).*\\|[[:space:]]*(/\\S+/)?${SHELL_SINKS}([[:space:]]|$)"; then
+  block_obfuscation "Decoding data and piping it to an interpreter"
+fi
+
+if echo "$COMMAND" | grep -qE "(\\\$\\(|\`)[^)\`]*(${DECODERS})"; then
+  block_obfuscation "Decoding data inside a command substitution"
+fi
+
+# printf / echo -e with hex, octal or unicode escapes inside a command
+# substitution, or piped into a shell or xargs.
+ESCAPES='\\(x[0-9a-fA-F]|[0-7]{3}|u[0-9a-fA-F]{4})'
+if echo "$COMMAND" | grep -qE "(printf|echo[[:space:]]+-[a-zA-Z]*e)[^|;]*${ESCAPES}" \
+    && echo "$COMMAND" | grep -qE "(\\\$\\(|\`)[[:space:]]*(printf|echo)|\\|[[:space:]]*(/\\S+/)?${SHELL_SINKS}([[:space:]]|$)|\\|[[:space:]]*xargs([[:space:]]|$)"; then
+  block_obfuscation "Building a command from escape sequences"
+fi
+if echo "$COMMAND" | grep -qE "\\\$'[^']*${ESCAPES}"; then
+  block_obfuscation "ANSI-C quoted escape sequences"
+fi
+
+# Any pipe into a shell runs text the hooks never saw as a command.
+if echo "$COMMAND" | grep -qE "\\|[[:space:]]*(/\\S+/)?(sh|bash|zsh|dash|ksh|fish|source)([[:space:]]|$)"; then
+  block_obfuscation "Piping into a shell"
+fi
 
 # === DESTRUCTIVE FILE OPERATIONS ===
 if echo "$COMMAND" | grep -qE "${P}rm\s+(-[a-zA-Z]*r[a-zA-Z]*f|--recursive|--force|-[a-zA-Z]*f[a-zA-Z]*r)"; then

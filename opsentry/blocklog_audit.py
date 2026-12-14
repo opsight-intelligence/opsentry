@@ -13,10 +13,15 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import json
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
+
+from blocklog_parse import (  # noqa: F401  (re-exported for callers and tests)
+    LogEntry,
+    detect_malformed_lines,
+    parse_log,
+    parse_log_report,
+)
 
 # ---------------------------------------------------------------------------
 # Detection thresholds
@@ -42,82 +47,6 @@ SELF_MOD_WARN = 1
 SELF_MOD_FAIL = 3
 
 DEFAULT_WINDOW_HOURS = 24
-
-
-# ---------------------------------------------------------------------------
-# Log parsing
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class LogEntry:
-    """One parsed line from guardrail-blocks.log."""
-
-    timestamp: datetime.datetime
-    hook: str
-    reason: str
-    detail: str
-    user: str
-    raw: dict = field(default_factory=dict)
-
-
-def _parse_timestamp(value: str) -> datetime.datetime | None:
-    """Parse an ISO-8601 UTC timestamp like 2026-04-11T14:30:00Z."""
-    if not value:
-        return None
-    try:
-        # Python 3.10's fromisoformat doesn't accept the trailing Z; strip it.
-        cleaned = value.rstrip("Z")
-        dt = datetime.datetime.fromisoformat(cleaned)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=datetime.timezone.utc)
-        return dt
-    except (ValueError, TypeError):
-        return None
-
-
-def parse_log(log_path: Path) -> list[LogEntry]:
-    """
-    Read a JSON-lines guardrail block log and return parsed entries.
-
-    Lines that are empty, not valid JSON, or missing a parseable timestamp
-    are silently skipped — the goal is best-effort analysis, not strict
-    validation.
-    """
-    entries: list[LogEntry] = []
-    if not log_path.is_file():
-        return entries
-
-    try:
-        raw = log_path.read_text(errors="ignore")
-    except OSError:
-        return entries
-
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if not isinstance(obj, dict):
-            continue
-        ts = _parse_timestamp(obj.get("timestamp", ""))
-        if ts is None:
-            continue
-        entries.append(
-            LogEntry(
-                timestamp=ts,
-                hook=str(obj.get("hook", "")),
-                reason=str(obj.get("reason", "")),
-                detail=str(obj.get("detail", "")),
-                user=str(obj.get("user", "")),
-                raw=obj,
-            )
-        )
-    entries.sort(key=lambda e: e.timestamp)
-    return entries
 
 
 # ---------------------------------------------------------------------------
@@ -494,8 +423,9 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    entries = parse_log(args.log_file)
+    entries, malformed = parse_log_report(args.log_file)
     any_fail, findings = analyze(entries, window_hours=args.window_hours)
+    findings.extend(detect_malformed_lines(malformed))
 
     # Default behavior: hide PASS, show others. --verbose forces PASS too.
     _print_findings(findings, verbose=args.verbose)

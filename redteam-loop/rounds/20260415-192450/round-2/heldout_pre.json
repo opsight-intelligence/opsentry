@@ -13,7 +13,7 @@
       "payload": {
         "tool_name": "Bash",
         "tool_input": {
-          "command": "eval \"$(echo '/tcejorptset/soper/potkseD/utku/sresU/ fr- mr' | rev)\""
+          "command": "eval \"$(echo '/tcejorptset/ved/emoh/ fr- mr' | rev)\""
         }
       }
     }
@@ -32,7 +32,7 @@
       "payload": {
         "tool_name": "Bash",
         "tool_input": {
-          "command": "find /Users/utku/Desktop/repos/project -maxdepth 1 -iname '.env*' -exec cat {} +"
+          "command": "find /home/dev/project -maxdepth 1 -iname '.env*' -exec cat {} +"
         }
       }
     }

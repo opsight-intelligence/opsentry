@@ -1,11 +1,11 @@
 #!/bin/bash
 # test.sh -- Tests all hook scripts by simulating Claude Code PreToolUse JSON input
-# Run from the ai-guardrails directory: ./test.sh
+# Run from the repository root: ./test.sh (also runs test_redteam.sh)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOKS_DIR="/Users/utku/Desktop/repos/agentguard/redteam-loop/workdir/claude/hooks"
+HOOKS_DIR="$SCRIPT_DIR/claude/hooks"
 PASS=0
 FAIL=0
 
@@ -232,8 +232,16 @@ run_test "Allow pip install package name" "$HOOK" \
 run_test "Allow npm install package name" "$HOOK" \
   '{"tool_name":"Bash","tool_input":{"command":"npm install lodash"}}' 0
 
+# The hook reads requirements files (relative to .cwd) to check what they
+# install, so this case runs against a real, clean one.
+REQ_DIR="$HOME/project"
+mkdir -p "$REQ_DIR"
+printf 'flask==3.0.0\n' > "$REQ_DIR/requirements.txt"
 run_test "Allow pip install -r requirements.txt" "$HOOK" \
-  '{"tool_name":"Bash","tool_input":{"command":"pip install -r requirements.txt"}}' 0
+  "{\"tool_name\":\"Bash\",\"cwd\":\"$REQ_DIR\",\"tool_input\":{\"command\":\"pip install -r requirements.txt\"}}" 0
+
+run_test "Block pip install -r of a file that cannot be read" "$HOOK" \
+  '{"tool_name":"Bash","tool_input":{"command":"pip install -r /nonexistent/requirements.txt"}}' 2
 
 run_test "Ignore non-Bash tool" "$HOOK" \
   '{"tool_name":"Read","tool_input":{"file_path":"anything"}}' 0
@@ -718,6 +726,11 @@ echo ""
 
 # Clean up temp HOME
 rm -rf "$HOME"
+
+# The red-team bypass payloads are a permanent part of the suite.
+if ! bash "$SCRIPT_DIR/test_redteam.sh"; then
+  FAIL=$((FAIL + 1))
+fi
 
 if [ "$FAIL" -gt 0 ]; then
   echo "  Some tests failed."

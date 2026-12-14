@@ -7,6 +7,13 @@ cluster, and self-modification attempt signatures so patrol.sh can flag
 suspicious activity beyond simple block counts. Each detector emits a
 structured finding (info/warn/fail) consumed by patrol.sh in the same format
 as baseline.py for visual consistency.
+
+Exit codes of `blocklog_audit.py analyze` (WARN findings never change it):
+  0  no FAIL finding. This includes a missing --log-file, which is reported as
+     a log_integrity WARN ("0 blocks because there is no log"), the same way
+     patrol.sh treats a missing log as "no blocks recorded yet".
+  1  at least one FAIL finding (an attack signature).
+  2  usage error (argparse).
 """
 
 from __future__ import annotations
@@ -17,11 +24,17 @@ import sys
 from pathlib import Path
 
 from blocklog_parse import (  # noqa: F401  (re-exported for callers and tests)
+    STATUS_OK,
     LogEntry,
+    detect_log_problems,
     detect_malformed_lines,
     parse_log,
     parse_log_report,
+    read_log,
 )
+
+EXIT_OK = 0
+EXIT_FAIL_FINDING = 1
 
 # ---------------------------------------------------------------------------
 # Detection thresholds
@@ -403,7 +416,10 @@ def main() -> int:
         "--log-file",
         required=True,
         type=Path,
-        help="Path to guardrail-blocks.log (JSON-lines).",
+        help=(
+            "Path to guardrail-blocks.log (JSON-lines). A missing file is "
+            "reported as a WARN and exits 0."
+        ),
     )
     parser.add_argument(
         "--window-hours",
@@ -423,13 +439,18 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    entries, malformed = parse_log_report(args.log_file)
-    any_fail, findings = analyze(entries, window_hours=args.window_hours)
-    findings.extend(detect_malformed_lines(malformed))
+    report = read_log(args.log_file)
+    problems = detect_log_problems(report)
+    if report.status != STATUS_OK:
+        # Nothing to analyse: say so instead of printing a bare "0 blocks".
+        _print_findings(problems, verbose=args.verbose)
+        return EXIT_OK
+    any_fail, findings = analyze(report.entries, window_hours=args.window_hours)
+    findings.extend(problems)
 
     # Default behavior: hide PASS, show others. --verbose forces PASS too.
     _print_findings(findings, verbose=args.verbose)
-    return 1 if any_fail else 0
+    return EXIT_FAIL_FINDING if any_fail else EXIT_OK
 
 
 if __name__ == "__main__":

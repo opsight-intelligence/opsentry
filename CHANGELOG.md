@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-14
+
+### Added
+- `opsentry/test_blocklog_parse.py`: unit tests for block log parsing (six
+  parser tests plus incomplete, missing-log and CLI cases), run by
+  `./test.sh` with stdlib `unittest`.
+- Red-team regression cases for each new block and for the escape forms that
+  must stay allowed (newline, tab, `%s\n`, `echo -e "a\tb"`, colour codes,
+  UTF-8 bytes, quote escapes); 64 cases in total.
+
+### Changed
+- `blocklog_audit.py analyze` with a `--log-file` that does not exist prints a
+  `log_integrity` WARN saying 0 blocks are reported because there is no log,
+  instead of a bare "0 total blocks"; it exits 0, as WARN findings always do
+  (1 is reserved for FAIL findings, 2 for usage errors). The exit codes are
+  documented in the module docstring.
+
+### Fixed
+- `block-dangerous-commands.sh` blocks escape sequences that spell printable
+  characters next to a program that decodes them: short octal (`\56`), octal
+  that wraps modulo 256 (`\560`), `\0NNN`, short `\u`/`\U`, `printf -v`,
+  `printf '%b'`, `echo ... | xargs printf`, `sed` replacements and ANSI-C
+  `$'...'` quoting, also when split across lines or with a quoted command name.
+- `blocklog_parse.py` counts JSON objects without a non-empty `hook` or
+  `reason` as incomplete and reports them as a `log_integrity` warning instead
+  of analysing them as blocks with an empty hook; a non-string timestamp is
+  counted as malformed instead of crashing the parser.
+
+### Security
+- `docs/red-team-log.md` lists the escape forms that remain open (escapes
+  assembled at runtime, decoders outside the list, non-escape encodings) and
+  the known false positives.
+
 ## [1.9.0] - 2026-12-14
 
 ### Security

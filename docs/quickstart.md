@@ -10,12 +10,23 @@ Get AI agent security guardrails running in under 10 minutes.
 
 ## Option A: Packaged CLI (pip or Homebrew)
 
-The `opsentry` command-line tool is published as a package. It adds the
-`guardrails.yaml` config generator and the sandbox profile generator on top of
-what this repository installs.
+The pip package is the full `opsentry` CLI. It adds the `guardrails.yaml`
+config generator (`opsentry init`, `opsentry generate`) and the sandbox profile
+generator (`opsentry sandbox`) on top of what this repository installs.
 
 ```bash
-pip install opsentry        # or: brew tap opsight-intelligence/opsentry && brew install opsentry
+pip install opsentry
+opsentry install
+```
+
+The Homebrew formula installs this repository's hooks, rules and settings
+behind a smaller wrapper with five commands: `install`, `verify`, `update`
+(which tells you to run `brew upgrade opsentry`), `patrol` and `test`. It does
+not include the config or sandbox generators.
+
+```bash
+brew tap opsight-intelligence/opsentry
+brew install opsentry
 opsentry install
 ```
 
@@ -56,7 +67,8 @@ CLI, `opsentry status` gives the same answer.
 
 ## Test it
 
-Run the hook test suite:
+Run the hook test suite (it also runs the red-team regression payloads in
+`opsentry/redteam-regressions.json`):
 
 ```bash
 ./test.sh
@@ -76,8 +88,11 @@ You should see: `BLOCKED: Access to '.env' is denied by company security policy.
 ./update.sh
 ```
 
-This pulls the latest version and reinstalls. With the packaged CLI, use
-`opsentry update` (pip: `pip install -U opsentry`; Homebrew: `brew upgrade opsentry`).
+From a git clone this pulls the latest version and reinstalls. Packaged
+installs are updated by their package manager, then re-installed:
+
+- pip: `pip install --upgrade opsentry && opsentry install`
+- Homebrew: `brew upgrade opsentry && opsentry install` (`opsentry update` prints this)
 
 ## Going further
 
@@ -86,7 +101,7 @@ This pulls the latest version and reinstalls. With the packaged CLI, use
   security posture drift.
 - `opsentry/baseline.py` — records and checks SHA-256 baselines of the
   guardrail-controlled parts of the installed files.
-- `opsentry/blocklog_audit.py` — analyses `~/.claude/guardrail-blocks.log`
+- `opsentry/blocklog_audit.py` (with `blocklog_parse.py`) — analyses `~/.claude/guardrail-blocks.log`
   for patterns in what was blocked.
 - `OPSENTRY_PKG_ROOT` — points the scripts at a different package root than
   the repository they sit in.

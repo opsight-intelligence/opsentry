@@ -105,8 +105,11 @@ Examples:
 
 1. Create the script in `opsentry/claude/hooks/`
 2. Follow the existing pattern: parse JSON stdin, check patterns, exit 0 or 2
-3. Add the `log_block` function for incident logging
-4. Add tests to `test.sh`
+3. Add the `log_block` function for incident logging (it writes JSON with
+   `jq`; never log matched secrets or PII, only the category)
+4. Add tests to `test.sh`; a bypass found by red-teaming goes into
+   `opsentry/redteam-regressions.json` as a permanent `block` case, with an
+   `allow` case next to it if the fix could catch normal commands
 5. Document the hook in `README.md`
 
 ## Code of Conduct

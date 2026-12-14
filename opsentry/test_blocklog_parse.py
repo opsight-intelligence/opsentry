@@ -6,6 +6,7 @@ becomes a log_integrity warning only when it is non-zero. Fixtures are small
 JSON-lines files written to a temporary directory.
 """
 
+import importlib
 import json
 import os
 import subprocess
@@ -14,10 +15,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+# The modules sit next to this file, not in an installed package.
 sys.path.insert(0, os.path.dirname(__file__))
-
-import blocklog_audit  # noqa: E402
-import blocklog_parse  # noqa: E402
+blocklog_audit = importlib.import_module("blocklog_audit")
+blocklog_parse = importlib.import_module("blocklog_parse")
 
 GOOD_LINE = json.dumps(
     {
@@ -104,6 +105,7 @@ class TestCLIMissingLog(unittest.TestCase):
             [sys.executable, script, "analyze", "--log-file", "/nonexistent/log.jsonl"],
             capture_output=True,
             text=True,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("WARN  log_integrity", result.stdout)

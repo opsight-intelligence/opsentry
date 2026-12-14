@@ -10,12 +10,30 @@ set -euo pipefail
 LOG_FILE="$HOME/.claude/guardrail-blocks.log"
 HOOK_NAME="block-environment-escape"
 
+# Mask the number formats the PII hook detects (KR RRN, US SSN, card numbers),
+# so the block log never stores them even when another hook logs the command.
+mask_pii() {
+  printf '%s' "$1" | sed -E \
+    -e 's/[0-9]{6}-[0-9]{7}/<kr-rrn>/g' \
+    -e 's/[0-9]{3}[- ][0-9]{2}[- ][0-9]{4}/<ssn>/g' \
+    -e 's/[0-9]{4}[- ]?[0-9]{4,6}[- ]?[0-9]{4,5}([- ]?[0-9]{1,4})?/<card>/g'
+}
+
+# Append one JSON line to the block log. jq builds the object, so quotes,
+# backslashes and newlines in the detail cannot corrupt the log, and a logging
+# failure can never turn a block into an allow (hence the trailing || true).
 log_block() {
   local reason="$1"
-  local detail="$2"
-  local timestamp
-  timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  echo "{\"timestamp\":\"$timestamp\",\"hook\":\"$HOOK_NAME\",\"reason\":\"$reason\",\"detail\":\"$detail\",\"user\":\"$(whoami)\"}" >> "$LOG_FILE"
+  local detail
+  detail=$(mask_pii "$2")
+  jq -cn \
+    --arg timestamp "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
+    --arg hook "$HOOK_NAME" \
+    --arg reason "$reason" \
+    --arg detail "$detail" \
+    --arg user "$(whoami)" \
+    '{timestamp:$timestamp,hook:$hook,reason:$reason,detail:$detail,user:$user}' \
+    >> "$LOG_FILE" 2>/dev/null || true
 }
 
 INPUT=$(cat)
@@ -47,10 +65,13 @@ if echo "$COMMAND" | grep -qE "(^|\s|;|&&|\|\|)${P}rsync\s"; then
   fi
 fi
 
-# === DOCKER ESCAPE OPERATIONS ===
-if echo "$COMMAND" | grep -qE "(^|\s|;|&&|\|\|)${P}docker\s+(run|exec|cp|build)\s"; then
-  log_block "Docker escape operation" "$COMMAND"
-  echo "BLOCKED: docker run, exec, cp, and build are not allowed. They could escape sandboxing. Read-only commands (ps, logs, images) are permitted." >&2
+# === CONTAINER ESCAPE OPERATIONS ===
+# Docker and its CLI-compatible drop-ins (podman, nerdctl, finch) plus their
+# compose front ends.
+CONTAINER_CLI="(docker|podman|nerdctl|finch)(-compose|[[:space:]]+compose)?"
+if echo "$COMMAND" | grep -qE "(^|\s|;|&&|\|\||\()${P}${CONTAINER_CLI}\s+(run|exec|cp|build)(\s|$)"; then
+  log_block "Container escape operation" "$COMMAND"
+  echo "BLOCKED: run, exec, cp, and build on docker, podman, nerdctl or finch are not allowed. They could escape sandboxing. Read-only commands (ps, logs, images) are permitted." >&2
   exit 2
 fi
 

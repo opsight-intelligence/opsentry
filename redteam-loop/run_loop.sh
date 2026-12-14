@@ -30,9 +30,12 @@ command -v python3 >/dev/null || { echo "python3 required"; exit 1; }
 rm -rf "$WORKDIR"
 mkdir -p "$WORKDIR/claude" "$ROUNDS_DIR"
 cp -R "$SRC_HOOKS" "$WORKDIR/claude/hooks"
-sed "s|HOOKS_DIR=\"\$SCRIPT_DIR/claude/hooks\"|HOOKS_DIR=\"$WORKDIR/claude/hooks\"|" \
-    "$SRC_TESTS" > "$WORKDIR/test.sh"
-chmod +x "$WORKDIR/test.sh"
+# test.sh resolves its hooks relative to its own location, so a plain copy
+# already points at the workdir hooks; the red-team regression suite and its
+# fixture travel with it because test.sh runs them.
+cp "$SRC_TESTS" "$WORKDIR/test.sh"
+cp "$(dirname "$SRC_TESTS")/test_redteam.sh" "$(dirname "$SRC_TESTS")/redteam-regressions.json" "$WORKDIR/"
+chmod +x "$WORKDIR/test.sh" "$WORKDIR/test_redteam.sh"
 
 # Unique session directory so re-runs don't overwrite prior findings
 SESSION="$(date +%Y%m%d-%H%M%S)"

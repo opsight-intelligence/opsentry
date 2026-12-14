@@ -8,3 +8,6 @@ __pycache__/
 docs/gaps.md
 todo0420opsentrydemo.md
 *.pdf
+
+# Agent loop working files
+.loop/

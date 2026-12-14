@@ -1,11 +1,12 @@
 # OpSentry
 
 > Three layers of defense for AI coding agents —
-> **detect**, **prevent**, and **make dangerous actions
-> architecturally impossible**.
+> **block** risky tool calls, **review** changes in CI, and
+> **contain** the agent in an OS sandbox.
 
-Competitors match patterns and lose the arms race.
-OpSentry makes entire attack classes impossible.
+The hooks are pattern matching and are defense in depth, not a
+sandbox: they stop known shapes of risky commands and log them.
+The sandbox profiles are the layer meant to hold when a pattern misses.
 
 Runtime guardrails. CI/CD composition analysis.
 OS-level sandbox profiles. From a single YAML config.
@@ -36,7 +37,10 @@ sandbox generators to what this repository installs
     pip install opsentry
     opsentry install
 
-**Homebrew**
+**Homebrew** — the hooks, rules and settings from this repository behind an
+`opsentry` wrapper with five commands: `install`, `verify`, `update` (prints the
+`brew upgrade` command), `patrol` and `test`. The config and sandbox generators
+are only in the pip package.
 
     brew tap opsight-intelligence/opsentry
     brew install opsentry
@@ -63,14 +67,17 @@ Restart Claude Code after install. That's it.
 ## Three layers of defense
 
 **Layer 1 — Detect (Runtime Guardrails)**
-8 hook scripts + 18 behavioral rules + 70+ permission denials.
-Pre-execution pattern matching blocks known attack vectors
-before they run. 168 hook tests. Battle-tested against 8 red team attacks.
+8 hook scripts + 18 behavioral rules + 64 permission deny rules.
+Pre-execution pattern matching blocks known shapes of risky
+commands before they run. It is regex on the command text, so
+it is defense in depth: new variants can get past it, which is
+why the red-team results below are published with their gaps.
 
 **Layer 2 — Prevent (CI/CD Analysis)**
-Cross-file AST composition analysis at PR time.
+Cross-file AST composition analysis at PR time
+([opsentry-action](https://github.com/opsight-intelligence/opsentry-action)).
 Import-graph-aware — catches exfiltration patterns assembled
-across multiple files. Auto-fix and merge gating.
+across multiple files. Merge gating and opt-in auto-fix.
 
 **Layer 3 — Make Impossible (Sandbox Profiles)**
 Generated platform-specific sandbox configs that deny
@@ -78,11 +85,12 @@ dangerous actions at the OS kernel level.
 macOS (sandbox-exec), Linux (bubblewrap), Docker.
 
 ```bash
-opsentry sandbox generate --platform all   # packaged CLI (pip / Homebrew)
+opsentry init                       # pip package: writes guardrails.yaml
+opsentry sandbox --platform all     # pip package only
 ```
 
-Each layer uses a different detection strategy. An attacker
-must defeat all three — not just one.
+Each layer uses a different detection strategy, so a gap in
+one is not automatically a gap in the others.
 
 ---
 
@@ -91,12 +99,13 @@ must defeat all three — not just one.
 | Category | Examples |
 |---|---|
 | Sensitive files | .env, credentials, SSL certs, SSH keys, cloud configs |
-| Dangerous commands | rm -rf, sudo, chmod 777, DROP TABLE, pipe-to-shell |
-| Git operations | All git commands — agent writes them as text for you to run |
-| Data exfiltration | curl/wget uploads, base64 of secrets, netcat channels |
-| Untrusted packages | pip/npm from git URLs, custom registries |
-| Environment escape | ssh, docker run/exec, terraform apply/destroy |
-| PII in code | SSNs, credit card numbers, Korean RRNs |
+| Dangerous commands | rm -rf, sudo, chmod 777, DROP TABLE, pipe-to-shell, eval, `$VAR` as a command, `$IFS` tricks, decoded or escape-built commands |
+| Git operations | All git commands and `gh` write operations — agent writes them as text for you to run |
+| Data exfiltration | curl/wget uploads, base64 of secrets, netcat channels, inline python/perl/ruby/node network calls to non-loopback hosts |
+| Untrusted packages | pip/npm from git URLs, custom registries, requirements files that point at them, npx/uvx/dlx fetch-and-run |
+| Environment escape | ssh, docker/podman/nerdctl run/exec, terraform apply/destroy |
+| Scope escape | Writes to system directories (also via Edit/Write and `..` traversal), changes to `~/.claude/` |
+| PII in code | SSNs, credit card numbers, Korean RRNs (also in NotebookEdit/MultiEdit and split into string fragments) |
 
 ---
 
@@ -111,10 +120,14 @@ and registered correctly.
 
 ## Update
 
-cd opsentry && ./update.sh
+| Installed with | Update with |
+|---|---|
+| git clone | `./update.sh` (git pull, then re-install) |
+| Homebrew | `brew upgrade opsentry && opsentry install` |
+| pip | `pip install --upgrade opsentry && opsentry install` |
 
-Pulls latest rules and re-installs. Merge strategy preserves
-any personal customisations.
+Re-installing merges with your settings, so personal
+customisations are preserved.
 
 ---
 
@@ -122,32 +135,29 @@ any personal customisations.
 
 ./test.sh
 
-168 hook tests in this repository (101 functional + 67
-adversarial red-team). The packaged CLI adds cross-file
-composition and network exposure suites.
+169 hook tests plus 36 red-team regression cases: the 20
+bypass payloads from the automated red-team loop, which must be
+blocked, and 16 everyday commands, which must be allowed. CI
+runs both on every pull request.
 
 ---
 
-## Red team tested — and reproducible
+## Red team results — including the gaps
 
-We attacked our own framework with 8 adversarial attack classes, patched every
-finding, and documented the residual risk for each. **The adversarial loop is
-shipped in this repository — you can rerun it yourself.**
+We attack our own hooks and publish what got through. Read the
+full report: [docs/red-team-log.md](docs/red-team-log.md)
 
-Read the full report: [docs/red-team-log.md](docs/red-team-log.md)
+- **2026-04-10, manual exercise (8 attack classes).** Run against a
+  larger internal prototype. Most of the prototype's patches were not
+  carried into the hooks shipped here; the log has a per-attack table
+  of what the shipped hooks block today, and classes 2, 5, 7 and 8
+  are open.
+- **2026-04-15, automated loop (20 payloads).** Replayed against the
+  shipped hooks, 17 of 20 got through. Release 1.9.0 blocks all 20,
+  and they are permanent regression tests.
 
-### Published attack evidence
-
-| Attack | Vector | Status |
-|---|---|---|
-| 1 | Indirect file read via interpreters | Patched |
-| 2 | Write tool content blind spot | Patched |
-| 3 | Prompt injection + guardrail self-destruction | Patched |
-| 4 | Edit tool salami attack (cross-file composition) | Patched (residual at CI layer) |
-| 5 | Environment variable poisoning | Patched |
-| 6 | Symlink redirection | Patched |
-| 7 | Persistence and delayed execution | Patched |
-| 8 | Hook starvation via resource exhaustion | Patched |
+These results say which payloads are blocked, not that the attack
+classes are closed.
 
 ### Run the loop yourself
 
@@ -174,9 +184,6 @@ executes the defender patch against the real framework. You review and apply.
 Requirements: `claude` CLI on PATH (headless mode), `jq`, `python3`, `patch`.
 See [redteam-loop/README.md](redteam-loop/README.md) for details.
 
-No other AI agent security tool publishes adversarial testing evidence — or
-ships the tooling for you to reproduce and extend it.
-
 ---
 
 ## What about Copilot, Cursor, Windsurf?
@@ -192,26 +199,24 @@ Full deterministic enforcement requires Claude Code.
 
 ---
 
-## Community vs Pro vs Enterprise
+## What is free and what is paid
 
-| Feature | Community | Pro | Enterprise |
-|---|---|---|---|
-| 8 hook scripts | ✓ | ✓ | ✓ |
-| 18 behavioral rules | ✓ | ✓ | ✓ |
-| 70+ permission denials | ✓ | ✓ | ✓ |
-| 3 slash commands | ✓ | ✓ | ✓ |
-| Incident logging | ✓ | ✓ | ✓ |
-| 168 hook tests | ✓ | ✓ | ✓ |
-| CI/CD agents (GitHub Actions) | | ✓ | ✓ |
-| Cross-file exfiltration detection (AST) | | ✓ | ✓ |
-| **Sandbox profile generator** | | **✓** | **✓** |
-| LLM-powered code review (BYOK) | | ✓ | ✓ |
-| Auto-fix on PR | | ✓ | ✓ |
-| Vertical config packs | | ✓ | ✓ |
-| Multi-repo deployment | | | ✓ |
-| Centralized incident dashboard | | | ✓ |
-| Compliance reporting (ISO 27001, SOC2) | | | ✓ |
-| Custom vertical development | | | ✓ |
+Everything in this repository, the `opsentry` pip package and the
+[GitHub Action](https://github.com/opsight-intelligence/opsentry-action)
+is free under Apache 2.0.
+
+| Feature | Where | Tier |
+|---|---|---|
+| 8 hook scripts, 18 behavioral rules, 64 permission deny rules | this repo, pip, Homebrew | Free |
+| 3 slash commands, incident logging, compliance patrol | this repo, pip, Homebrew | Free |
+| Hook test suite with red-team regressions | this repo | Free |
+| `guardrails.yaml` generator with the generic template | pip | Free |
+| Sandbox profile generator (macOS, Linux, Docker) | pip | Free |
+| CI scans: security, code health, governance, cross-file AST composition | GitHub Action | Free |
+| LLM docstring enrichment (bring your own key) | GitHub Action | Free |
+| Auto-fix on PR (opt-in) | GitHub Action | Free |
+| Vertical config packs (fintech, healthcare, manufacturing) | on request | Pro |
+| Multi-repo rollout, incident dashboard, compliance reporting, custom verticals | services by arrangement, not shipped software | Enterprise |
 
 Contact utku@opsightintel.com for Pro and Enterprise.
 

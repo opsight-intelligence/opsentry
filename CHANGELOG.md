@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Block-log details are masked for the number formats the PII hook detects, so a command another hook blocks
+  can no longer write an SSN, card number or Korean RRN into `~/.claude/guardrail-blocks.log`.
+- printf/echo escape sequences inside a command substitution or piped into `xargs` are blocked; the escape
+  pattern was over-escaped and only matched doubled backslashes.
 - **The 20 payloads from the 2026-04-15 automated red-team loop are blocked.**
   Replayed against 1.8.9, 17 of the 20 got through. New rules: `eval`, a
   variable or command substitution as the command name, `$IFS` and `IFS=`

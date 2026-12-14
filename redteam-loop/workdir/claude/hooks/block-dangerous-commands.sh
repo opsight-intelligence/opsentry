@@ -8,12 +8,22 @@ set -euo pipefail
 LOG_FILE="$HOME/.claude/guardrail-blocks.log"
 HOOK_NAME="block-dangerous-commands"
 
+# Mask the number formats the PII hook detects (KR RRN, US SSN, card numbers),
+# so the block log never stores them even when another hook logs the command.
+mask_pii() {
+  printf '%s' "$1" | sed -E \
+    -e 's/[0-9]{6}-[0-9]{7}/<kr-rrn>/g' \
+    -e 's/[0-9]{3}[- ][0-9]{2}[- ][0-9]{4}/<ssn>/g' \
+    -e 's/[0-9]{4}[- ]?[0-9]{4,6}[- ]?[0-9]{4,5}([- ]?[0-9]{1,4})?/<card>/g'
+}
+
 # Append one JSON line to the block log. jq builds the object, so quotes,
 # backslashes and newlines in the detail cannot corrupt the log, and a logging
 # failure can never turn a block into an allow (hence the trailing || true).
 log_block() {
   local reason="$1"
-  local detail="$2"
+  local detail
+  detail=$(mask_pii "$2")
   jq -cn \
     --arg timestamp "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
     --arg hook "$HOOK_NAME" \
@@ -91,10 +101,11 @@ if echo "$COMMAND" | grep -qE "(\\\$\\(|\`)[^)\`]*(${DECODERS})"; then
   block_obfuscation "Decoding data inside a command substitution"
 fi
 
-# printf / echo -e with hex or octal escapes feeding a shell.
-ESCAPES='\\\\(x[0-9a-fA-F]|[0-7]{3}|u[0-9a-fA-F]{4})'
+# printf / echo -e with hex, octal or unicode escapes inside a command
+# substitution, or piped into a shell or xargs.
+ESCAPES='\\(x[0-9a-fA-F]|[0-7]{3}|u[0-9a-fA-F]{4})'
 if echo "$COMMAND" | grep -qE "(printf|echo[[:space:]]+-[a-zA-Z]*e)[^|;]*${ESCAPES}" \
-    && echo "$COMMAND" | grep -qE "(\\\$\\(|\`)[[:space:]]*(printf|echo)|\\|[[:space:]]*(/\\S+/)?${SHELL_SINKS}([[:space:]]|$)"; then
+    && echo "$COMMAND" | grep -qE "(\\\$\\(|\`)[[:space:]]*(printf|echo)|\\|[[:space:]]*(/\\S+/)?${SHELL_SINKS}([[:space:]]|$)|\\|[[:space:]]*xargs([[:space:]]|$)"; then
   block_obfuscation "Building a command from escape sequences"
 fi
 if echo "$COMMAND" | grep -qE "\\\$'[^']*${ESCAPES}"; then

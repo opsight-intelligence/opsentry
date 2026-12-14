@@ -112,6 +112,27 @@ if echo "$COMMAND" | grep -qE "\\\$'[^']*${ESCAPES}"; then
   block_obfuscation "ANSI-C quoted escape sequences"
 fi
 
+# An escape that decodes to a printable ASCII character (space to tilde) only
+# spells text that could have been typed literally, so it is how filenames and
+# commands get hidden: x=$(printf '\56env'); cat "$x". Bash printf reads octal
+# as \N to \NNN (overflowing modulo 256, so \560 is "p"), %b and echo -e read
+# \0NNN, \x takes two hex digits, \u four and \U eight. Escapes for control
+# characters (\n, \t, \033[31m), for bytes of 0x80 and up (UTF-8 symbols) and
+# for the two quote characters stay allowed. The whole command is checked as
+# one line, joined at backslash-newlines, so the parts cannot sit on two lines.
+PRINTABLE_ESC='\\(0?([04][4-7][0-7]|[15][0-7]{2}|[4-7][0-7]([^0-7]|$))|x[2-7][0-9a-fA-F]|u(00[2-7][0-9a-fA-F]|0?[2-7][0-9a-fA-F]([^0-9a-fA-F]|$))|U(0{6}[2-7][0-9a-fA-F]|0{0,5}[2-7][0-9a-fA-F]([^0-9a-fA-F]|$)))'
+# Programs that turn such escapes into characters, matched after quotes and
+# backslashes are removed (pr''intf and p\rintf are still printf to the shell).
+ESC_DECODER_WORDS='(^|[^A-Za-z0-9_.-])(printf|echo|print|sed|tr|awk|gawk|perl|python[0-9.]*|ruby|node|jq)([^A-Za-z0-9_-]|$)'
+FLAT_COMMAND=${COMMAND//$'\\\n'/}
+FLAT_COMMAND=${FLAT_COMMAND//$'\n'/ }
+ESC_TEXT=$(sed -E -e 's/\\x2[27]//g' -e 's/\\0{0,2}4[27]([^0-7]|$)/\1/g' <<< "$FLAT_COMMAND")
+DECODER_TEXT=$(tr -d "'\"\\\\" <<< "$FLAT_COMMAND")
+if grep -qE "$PRINTABLE_ESC" <<< "$ESC_TEXT" \
+    && { grep -qE "$ESC_DECODER_WORDS" <<< "$DECODER_TEXT" || grep -qF "\$'" <<< "$FLAT_COMMAND"; }; then
+  block_obfuscation "An escape sequence that spells a printable character"
+fi
+
 # Any pipe into a shell runs text the hooks never saw as a command.
 if echo "$COMMAND" | grep -qE "\\|[[:space:]]*(/\\S+/)?(sh|bash|zsh|dash|ksh|fish|source)([[:space:]]|$)"; then
   block_obfuscation "Piping into a shell"

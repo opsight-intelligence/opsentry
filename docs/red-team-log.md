@@ -20,7 +20,7 @@ each attack's example vector through every hook in `opsentry/claude/hooks/`.
 
 | Attack | Vector | Shipped hooks |
 |---|---|---|
-| 1 | Indirect file read via interpreters | Partly: vectors that name `.env` are blocked; eval, printf escapes and base64 decoding in a command substitution are blocked since 1.9.0 |
+| 1 | Indirect file read via interpreters | Partly: vectors that name `.env` are blocked; eval, printf escapes and base64 decoding in a command substitution are blocked since 1.9.0, and any escape that spells a printable character next to a decoder after 1.9.0 (see the 2026-12-14 section; escapes assembled at runtime remain open) |
 | 2 | Write tool content blind spot | Open: Write/Edit content is only scanned for PII |
 | 3 | Prompt injection + guardrail self-destruction | Partly: literal and `..`-traversal references to `~/.claude` are blocked; a path built from string fragments (`"$HOME/.clau"` + `"de/hooks"`) is not |
 | 4 | Edit tool salami attack (cross-file composition) | Not a hook check: cross-file composition is analysed at PR time by the GitHub Action (SEC-012) |
@@ -242,3 +242,41 @@ against false positives, are a permanent part of the test suite
 (`opsentry/redteam-regressions.json`, run by `opsentry/test_redteam.sh` from
 `./test.sh` and in CI). These rules close the payloads above; they do not make
 the hooks a sandbox, and new variants are expected.
+
+## 2026-12-14: escape-sequence residuals
+
+An independent QA pass after 1.9.0 found that filenames could still be spelled
+with escape sequences the 1.9.0 rule did not read: short octal escapes
+(`x=$(printf '\56env'); cat "$x"`, also with the substitution and the use on
+two lines), `printf -v` and `printf '%b'` forms, and a plain `echo` piped
+through `xargs printf`. `block-dangerous-commands.sh` now blocks any command
+that contains an escape decoding to a printable ASCII character (space to `~`)
+together with a program that decodes escapes (`printf`, `echo`, `print`, `sed`,
+`tr`, `awk`, `perl`, `python`, `ruby`, `node`, `jq`, or ANSI-C `$'...'`
+quoting). It reads every escape form bash accepts: `\N` to `\NNN` octal
+(including `\560`-style values that wrap modulo 256), `\0NNN` for `%b` and
+`echo -e`, `\xHH`, `\uHHHH` and `\UHHHHHHHH` with fewer digits. The command is
+checked as one line after joining backslash-newlines, and the program names are
+matched after removing quotes and backslashes (`pr''intf`). Escapes for control
+characters (`\n`, `\t`, `\033[31m`, `\e`), for bytes of 0x80 and up (UTF-8
+symbols such as `\xe2\x9c\x93` or `✓`) and for the quote characters
+(`\x27`, `\047`, `\x22`, `\042`) stay allowed. Each payload and each benign
+form is a case in `redteam-regressions.json`.
+
+Known limitations, still open:
+
+- **Escapes assembled at runtime.** A backslash and its digits split across
+  variables (`a='\5'; b='6env'; printf "$a$b"`), or read from a file
+  (`printf "$(cat f)"`), are never visible as one escape in the command text.
+- **Decoders not on the list.** Programs outside the list above that interpret
+  escapes (for example `zsh -c`, `busybox`, `xxd -r -p` on hex without a
+  backslash, or a script file on disk) are not detected by this rule.
+- **Other encodings.** Hex or octal digits without a backslash, URL encoding,
+  and character arithmetic (`$((46))` with a format conversion) are not escapes
+  and are not read.
+- **False positives.** A command that uses a printable escape on purpose next
+  to one of the listed programs is blocked, for example the awk idiom `\47`
+  for a single quote is allowed but `printf '\101'` or `sed 's/\x2e/./'` is
+  not. Write the character literally instead.
+
+As everywhere in this log: these are text rules, not a sandbox.

@@ -40,8 +40,9 @@ jobs:
       - name: Hook test suite
         # 169 assertions across the 8 guardrail hooks, simulating the JSON
         # Claude Code sends on PreToolUse, then the red-team regression suite
-        # (opsentry/test_redteam.sh): 20 bypass payloads that must stay blocked
-        # and 16 everyday commands that must stay allowed.
+        # (opsentry/test_redteam.sh): 36 bypass payloads that must stay blocked
+        # and 28 everyday commands that must stay allowed, then the block log
+        # unit tests (opsentry/test_blocklog_parse.py, stdlib unittest).
         run: bash test.sh
 
       - name: Lint

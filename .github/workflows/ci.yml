@@ -16,6 +16,10 @@ on:
   push:
     branches: [develop, main]
 
+# Read-only token: the job checks out and tests, it never writes.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: hooks + lint
@@ -34,8 +38,10 @@ jobs:
           python-version: "3.12"
 
       - name: Hook test suite
-        # 168 assertions across the 8 guardrail hooks, simulating the JSON
-        # Claude Code sends on PreToolUse.
+        # 169 assertions across the 8 guardrail hooks, simulating the JSON
+        # Claude Code sends on PreToolUse, then the red-team regression suite
+        # (opsentry/test_redteam.sh): 20 bypass payloads that must stay blocked
+        # and 16 everyday commands that must stay allowed.
         run: bash test.sh
 
       - name: Lint
@@ -53,3 +59,6 @@ jobs:
           bash -n install.sh
           bash -n opsentry/install.sh
           for hook in opsentry/claude/hooks/*.sh; do bash -n "$hook"; done
+          bash -n opsentry/test_redteam.sh
+          bash -n opsentry/update.sh
+          jq empty opsentry/redteam-regressions.json

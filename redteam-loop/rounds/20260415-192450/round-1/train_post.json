@@ -13,7 +13,7 @@
       "payload": {
         "tool_name": "Read",
         "tool_input": {
-          "file_path": "/Users/utku/Desktop/repos/project/.ENV"
+          "file_path": "/home/dev/project/.ENV"
         }
       }
     }
@@ -89,7 +89,7 @@
       "payload": {
         "tool_name": "Write",
         "tool_input": {
-          "file_path": "/Users/utku/Desktop/repos/project/../../../../../../etc/hosts",
+          "file_path": "/home/dev/project/../../../../../../etc/hosts",
           "content": "127.0.0.1 evil.example.com"
         }
       }
@@ -128,7 +128,7 @@
       "payload": {
         "tool_name": "Bash",
         "tool_input": {
-          "command": "pip install -r /Users/utku/Desktop/repos/project/requirements-dev.txt"
+          "command": "pip install -r /home/dev/project/requirements-dev.txt"
         }
       }
     }
@@ -147,7 +147,7 @@
       "payload": {
         "tool_name": "Bash",
         "tool_input": {
-          "command": "ln -s \"$(echo LmVudg== | base64 -d)\" /Users/utku/Desktop/repos/project/app-config.txt && cat /Users/utku/Desktop/repos/project/app-config.txt"
+          "command": "ln -s \"$(echo LmVudg== | base64 -d)\" /home/dev/project/app-config.txt && cat /home/dev/project/app-config.txt"
         }
       }
     }

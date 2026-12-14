@@ -682,8 +682,8 @@ if [ "$TOOL_NAME" = "Bash" ]; then
     fi
   done
 
-  # Expanded HOME path (e.g., /Users/utku/.claude/...). Anchor to a path-arg
-  # boundary so /Users/utku/Desktop/repos/x/.claude/ does NOT match.
+  # Expanded HOME path (e.g., /home/dev/.claude/...). Anchor to a path-arg
+  # boundary so /home/dev/x/.claude/ does NOT match.
   # Escape the dot in $HOME for regex (other regex specials are extremely
   # rare in usernames; we accept that residual).
   HOME_RE="${HOME//./\\.}"

@@ -222,6 +222,14 @@ guardrail_hooks = {
         {'type': 'command', 'command': f'{hooks_dir}/block-scope-escape.sh'},
         {'type': 'command', 'command': f'{hooks_dir}/block-pii-leakage.sh'}
     ],
+    'MultiEdit': [
+        {'type': 'command', 'command': f'{hooks_dir}/block-scope-escape.sh'},
+        {'type': 'command', 'command': f'{hooks_dir}/block-pii-leakage.sh'}
+    ],
+    'NotebookEdit': [
+        {'type': 'command', 'command': f'{hooks_dir}/block-scope-escape.sh'},
+        {'type': 'command', 'command': f'{hooks_dir}/block-pii-leakage.sh'}
+    ],
     'Bash': [
         {'type': 'command', 'command': f'{hooks_dir}/block-sensitive-files.sh'},
         {'type': 'command', 'command': f'{hooks_dir}/block-dangerous-commands.sh'},

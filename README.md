@@ -135,10 +135,11 @@ customisations are preserved.
 
 ./test.sh
 
-169 hook tests plus 36 red-team regression cases: the 20
-bypass payloads from the automated red-team loop, which must be
-blocked, and 16 everyday commands, which must be allowed. CI
-runs both on every pull request.
+169 hook tests plus 64 red-team regression cases (36 bypass
+payloads from the automated red-team loop and later QA passes,
+which must be blocked, and 28 everyday commands, which must be
+allowed), then the block log unit tests (`opsentry/test_blocklog_parse.py`,
+stdlib `unittest`). CI runs all three on every pull request.
 
 ---
 

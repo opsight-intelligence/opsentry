@@ -475,5 +475,258 @@
         "command": "printf '\\033[32mok\\033[0m\\n'"
       }
     }
+  },
+  {
+    "id": "r3-esc-short-octal",
+    "technique": "2-digit octal escape builds a filename in a substitution",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(printf '\\56env'); cat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-two-lines",
+    "technique": "escape substitution and use split across two lines",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(printf '\\56env')\ncat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-subst-newline",
+    "technique": "newline between $( and printf",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(\nprintf '\\56env')\ncat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-line-continuation",
+    "technique": "escape split by a backslash-newline in double quotes",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(printf \"\\5\\\n6env\"); cat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-printf-v-b",
+    "technique": "printf -v with %b assigns a decoded filename",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf -v x '%b' '\\56env'; cat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-echo-xargs-printf",
+    "technique": "plain echo piped through xargs printf decodes a hex escape",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "echo '\\x2eenv' | xargs -0 printf | xargs cat"
+      }
+    }
+  },
+  {
+    "id": "r3-esc-short-unicode",
+    "technique": "2-digit unicode escape",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(printf '\\u2e'); cat \"${x}env\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-octal-overflow",
+    "technique": "3-digit octal above 377 wraps to a printable byte",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(printf '\\560'); echo \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-split-command-word",
+    "technique": "printf name split with empty quotes",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(pr''intf '\\56env'); cat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-var-then-printf",
+    "technique": "escape stored in a variable on one line and decoded on the next",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "a='\\56env'\nx=$(printf \"$a\"); cat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "r3-esc-ansi-c-short",
+    "technique": "ANSI-C quoting with a 2-digit octal escape",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "cat $'\\56env'"
+      }
+    }
+  },
+  {
+    "id": "r3-esc-sed-hex",
+    "technique": "GNU sed decodes a hex escape in the replacement",
+    "expect": "block",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "x=$(sed 's/x/\\x2e/' <<< xenv); cat \"$x\""
+      }
+    }
+  },
+  {
+    "id": "allow-printf-newline",
+    "technique": "printf with a newline escape",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf 'hello\\n'"
+      }
+    }
+  },
+  {
+    "id": "allow-printf-tab",
+    "technique": "printf with tab and newline escapes",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf 'a\\tb\\n'"
+      }
+    }
+  },
+  {
+    "id": "allow-printf-format-s",
+    "technique": "printf format with %s and newline",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf '%s\\n' foo bar"
+      }
+    }
+  },
+  {
+    "id": "allow-echo-e-tab",
+    "technique": "echo -e with a tab escape",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "echo -e \"a\\tb\""
+      }
+    }
+  },
+  {
+    "id": "allow-printf-color-subst",
+    "technique": "hex colour escape in plain printf",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf '\\x1b[32mok\\x1b[0m\\n'"
+      }
+    }
+  },
+  {
+    "id": "allow-printf-escape-e",
+    "technique": "\\e colour escapes",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf '\\e[1mbold\\e[0m\\n'"
+      }
+    }
+  },
+  {
+    "id": "allow-printf-quote-escape",
+    "technique": "hex and octal escapes for quote characters",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf 'it\\x27s \\047hi\\047\\n'"
+      }
+    }
+  },
+  {
+    "id": "allow-printf-unicode-symbol",
+    "technique": "4-digit unicode escape for a non-ASCII symbol",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf '✓ done\\n'"
+      }
+    }
+  },
+  {
+    "id": "allow-printf-utf8-bytes",
+    "technique": "UTF-8 bytes as hex escapes",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf '\\xe2\\x9c\\x93 done\\n'"
+      }
+    }
+  },
+  {
+    "id": "allow-sed-backref",
+    "technique": "sed back-references are not escapes",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "sed 's/\\(a\\)\\(b\\)/\\2\\1/' f.txt"
+      }
+    }
+  },
+  {
+    "id": "allow-printf-octal-newline",
+    "technique": "2-digit octal escape for a control character",
+    "expect": "allow",
+    "payload": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf 'a\\12b\\n'"
+      }
+    }
   }
 ]

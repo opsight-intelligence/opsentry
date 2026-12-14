@@ -1,6 +1,6 @@
 #!/bin/bash
 # test.sh -- Tests all hook scripts by simulating Claude Code PreToolUse JSON input
-# Run from the repository root: ./test.sh (also runs test_redteam.sh)
+# Run from the repository root: ./test.sh (also runs test_redteam.sh and the block log unit tests)
 
 set -euo pipefail
 
@@ -730,6 +730,17 @@ rm -rf "$HOME"
 # The red-team bypass payloads are a permanent part of the suite.
 if ! bash "$SCRIPT_DIR/test_redteam.sh"; then
   FAIL=$((FAIL + 1))
+fi
+
+# Unit tests of the block log tools (stdlib unittest, so no pytest needed).
+# Copies of this script without those tools (the red-team workdir) skip it.
+BLOCKLOG_TESTS=$(find "$SCRIPT_DIR" -maxdepth 1 -name 'test_blocklog_*.py' | head -1)
+if [ -n "$BLOCKLOG_TESTS" ]; then
+  echo ""
+  echo "--- Block log unit tests ---"
+  if ! python3 -m unittest discover -s "$SCRIPT_DIR" -t "$SCRIPT_DIR" -p 'test_blocklog_*.py'; then
+    FAIL=$((FAIL + 1))
+  fi
 fi
 
 if [ "$FAIL" -gt 0 ]; then

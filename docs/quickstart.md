@@ -68,7 +68,7 @@ CLI, `opsentry status` gives the same answer.
 ## Test it
 
 Run the hook test suite (it also runs the red-team regression payloads in
-`opsentry/redteam-regressions.json`):
+`opsentry/redteam-regressions.json` and the block log unit tests):
 
 ```bash
 ./test.sh
@@ -102,6 +102,8 @@ installs are updated by their package manager, then re-installed:
 - `opsentry/baseline.py` — records and checks SHA-256 baselines of the
   guardrail-controlled parts of the installed files.
 - `opsentry/blocklog_audit.py` (with `blocklog_parse.py`) — analyses `~/.claude/guardrail-blocks.log`
-  for patterns in what was blocked.
+  for patterns in what was blocked. Skipped lines (malformed, or JSON without a
+  hook and reason) and a missing log are reported as `log_integrity` warnings.
+  Exit code 1 means a FAIL finding; warnings, including a missing log, exit 0.
 - `OPSENTRY_PKG_ROOT` — points the scripts at a different package root than
   the repository they sit in.
